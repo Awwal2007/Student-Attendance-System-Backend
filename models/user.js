@@ -1,37 +1,13 @@
-const mongoose = require("mongoose");
+// src/models/User.js
+const mongoose = require('mongoose');
 
 const userSchema = new mongoose.Schema({
-    name: {
-        type: String,
-        required: true
-    },
-    email: {
-        type: String,
-        required: true
-    },
-    password: {
-        type: String,
-        required: true
-    },
-    role: {
-        type: String,
-        enum: ["student", "teacher", "admin"],
-        default: "student",
-        required: true
-    },
-    isVerified: {
-        type: Boolean,
-        default: false
-    },
-    verificationExp: {
-        type: Date
-    },
-    verificationToken: {
-        type: String
-    }
+  name: { type: String, required: true },
+  email: { type: String, required: true, unique: true },
+  password: { type: String, required: true },
+  role: { type: String, enum: ['owner', 'teacher'], required: true },
+  schoolId: { type: mongoose.Schema.Types.ObjectId, ref: 'School', required: true },
+  approved: { type: Boolean, default: false }
+}, { timestamps: true });
 
-}, { timestamps: true })
-
-const userModel = new mongoose.model("user", userSchema)
-
-module.exports = userModel;
+module.exports = mongoose.model('User', userSchema);
