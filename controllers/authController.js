@@ -3,7 +3,8 @@ const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const School = require('../models/School');
-const ClassModel = require('../models/Class');
+const ClassModel = require('../models/class');
+const UserModel = require('../models/user');
 
 const signup = async (req, res, next) => {
   const session = await mongoose.startSession();
@@ -15,7 +16,7 @@ const signup = async (req, res, next) => {
     }
 
     // Check for duplicates
-    const existingUser = await User.findOne({ email }).session(session);
+    const existingUser = await UserModel.findOne({ email }).session(session);
     if (existingUser) {
       await session.abortTransaction();
       return res.status(400).json({ msg: 'User already exists' });
@@ -32,7 +33,7 @@ const signup = async (req, res, next) => {
 
     // Create user (teacher as owner for this school)
     const hashedPassword = await bcrypt.hash(password, 12);
-    const user = new User({
+    const user = new UserModel({
       name,
       email,
       password: hashedPassword,
@@ -76,7 +77,7 @@ const signup = async (req, res, next) => {
 const approveTeacher = async (req, res, next) => {
   const { teacherId } = req.params;
   try {
-    const teacher = await User.findById(teacherId);
+    const teacher = await UserModel.findById(teacherId);
     if (!teacher || teacher.role !== 'teacher') {
       return res.status(404).json({ msg: 'Teacher not found' });
     }
@@ -97,7 +98,7 @@ const login = async (req, res, next) => {
     return res.status(400).json({ msg: 'Missing email or password' });
   }
   try {
-    const user = await User.findOne({ email });
+    const user = await UserModel.findOne({ email });
     if (!user) {
       return res.status(400).json({ msg: 'Invalid credentials' });
     }
