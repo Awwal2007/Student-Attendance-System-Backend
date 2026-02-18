@@ -27,7 +27,9 @@ const signup = async (req, res, next) => {
             return res.status(409).json({ status: "error", message: "User already exists" });
         }
 
-        const hashedPassword = await bcrypt.hash(password, 10);
+        const salt = await bcrypt.genSalt(10);
+
+        const hashedPassword = await bcrypt.hash(password, salt);
 
         const verificationExp = Date.now() + 3600000;
         const verificationToken = crypto.randomBytes(32).toString("hex");
