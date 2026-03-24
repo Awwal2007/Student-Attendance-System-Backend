@@ -4,8 +4,13 @@ const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const User = require('../models/user');
 const School = require('../models/School');
+<<<<<<< HEAD
 const Class = require('../models/class');
 const logger = require('../utils/logger');
+=======
+const ClassModel = require('../models/class');
+const UserModel = require('../models/user');
+>>>>>>> 41af57bdd2bed7f8c6596a753374516a480c30b9
 
 /**
  * Signup: Create new school + owner user + initial class
@@ -37,6 +42,7 @@ const signup = async (req, res, next) => {
       });
     }
 
+<<<<<<< HEAD
     // **Validate email format**
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(email)) {
@@ -49,6 +55,10 @@ const signup = async (req, res, next) => {
 
     // **Check for duplicate email (case-insensitive)**
     const existingUser = await User.findOne({ email: email.toLowerCase() }).session(session);
+=======
+    // Check for duplicates
+    const existingUser = await UserModel.findOne({ email }).session(session);
+>>>>>>> 41af57bdd2bed7f8c6596a753374516a480c30b9
     if (existingUser) {
       await session.abortTransaction();
       return res.status(400).json({
@@ -90,6 +100,7 @@ const signup = async (req, res, next) => {
     });
     await school.save({ session });
 
+<<<<<<< HEAD
     // **Hash password with bcrypt (rounds=10)**
     const hashedPassword = await bcrypt.hash(password, 10);
 
@@ -97,6 +108,13 @@ const signup = async (req, res, next) => {
     const user = new User({
       name: name.trim(),
       email: email.toLowerCase().trim(),
+=======
+    // Create user (teacher as owner for this school)
+    const hashedPassword = await bcrypt.hash(password, 12);
+    const user = new UserModel({
+      name,
+      email,
+>>>>>>> 41af57bdd2bed7f8c6596a753374516a480c30b9
       password: hashedPassword,
       role: 'schooladmin', // **Owner has schooladmin role**
       schoolId: school._id,
@@ -156,6 +174,7 @@ const signup = async (req, res, next) => {
  */
 const login = async (req, res, next) => {
   try {
+<<<<<<< HEAD
     const { email, password } = req.body;
 
     // **Validate input**
@@ -164,6 +183,11 @@ const login = async (req, res, next) => {
         success: false,
         message: 'Email and password are required',
       });
+=======
+    const teacher = await UserModel.findById(teacherId);
+    if (!teacher || teacher.role !== 'teacher') {
+      return res.status(404).json({ msg: 'Teacher not found' });
+>>>>>>> 41af57bdd2bed7f8c6596a753374516a480c30b9
     }
 
     // **Find user (explicitly select password field)**
@@ -252,6 +276,7 @@ const login = async (req, res, next) => {
  */
 const approveTeacher = async (req, res, next) => {
   try {
+<<<<<<< HEAD
     const { teacherId } = req.params;
 
     // **Validate ObjectId**
@@ -260,6 +285,11 @@ const approveTeacher = async (req, res, next) => {
         success: false,
         message: 'Invalid teacher ID format',
       });
+=======
+    const user = await UserModel.findOne({ email });
+    if (!user) {
+      return res.status(400).json({ msg: 'Invalid credentials' });
+>>>>>>> 41af57bdd2bed7f8c6596a753374516a480c30b9
     }
 
     const teacher = await User.findById(teacherId);
