@@ -1,5 +1,5 @@
 // src/controllers/classController.js
-const Class = require('../models/Class');
+const Class = require('../models/class');
 const School = require('../models/School');
 
 exports.createClass = async (req, res, next) => {

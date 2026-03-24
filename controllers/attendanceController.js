@@ -1,76 +1,153 @@
 // src/controllers/attendanceController.js
-const jwt = require('jsonwebtoken');
-const QRCode = require('qrcode');
-const Attendance = require('../models/attendance');
-const Student = require('../models/student');
-const ClassModel = require('../models/class');
+const asyncHandler = require('../middlewares/asyncHandler');
+const attendanceService = require('../services/attendanceService');
+const { markAttendanceSchema } = require('../validations/attendance.schema');
+const logger = require('../utils/logger');
 
-const generateQR = async (req, res, next) => {
-  const { classCode, uid } = req.body;
-  if (!classCode || !uid) {
-    return res.status(400).json({ msg: 'classCode and uid required' });
-  }
+/**
+ * POST /api/v1/attendance/mark
+ * Public endpoint: Mark attendance by student UID + class code
+ * Rate limited to 3 attempts per minute per IP
+ *
+ * Request body:
+ * {
+ *   "uid": "SCH-ABC-0001",
+ *   "classCode": "ABC123456",
+ *   "latitude": 28.6139,
+ *   "longitude": 77.2090,
+ *   "ipAddress": "192.168.1.1" (optional)
+ * }
+ */
+exports.markAttendance = asyncHandler(async (req, res) => {
   try {
-    const classObj = await ClassModel.findOne({ classCode });
-    if (!classObj) {
-      return res.status(404).json({ msg: 'Class not found' });
-    }
-    const student = await Student.findOne({ uid, classId: classObj._id });
-    if (!student) {
-      return res.status(404).json({ msg: 'Student not found' });
-    }
-    const token = jwt.sign(
-      { studentId: student._id, classId: classObj._id },
-      process.env.JWT_SECRET,
-      { expiresIn: '5m' }
-    );
-    const qrImage = await QRCode.toDataURL(token);
-    res.json({ qrImage });
-  } catch (err) {
-    next(err);
-  }
-};
+    // **Validate input with Zod**
+    const validated = markAttendanceSchema.safeParse(req.body);
 
-const markAttendance = async (req, res, next) => {
-  const { token } = req.body;
-  if (!token) {
-    return res.status(400).json({ msg: 'Token required' });
-  }
-  try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    const { studentId, classId } = decoded;
-    const student = await Student.findById(studentId);
-    if (!student || student.classId.toString() !== classId) {
-      return res.status(400).json({ msg: 'Invalid student or class' });
+    if (!validated.success) {
+      const errors = validated.error.errors.map((e) => ({
+        field: e.path.join('.'),
+        message: e.message,
+      }));
+      return res.status(400).json({
+        success: false,
+        message: 'Validation error',
+        details: errors,
+      });
     }
-    const classObj = await ClassModel.findById(classId);
-    if (classObj.teacherId.toString() !== req.user.id) {
-      return res.status(403).json({ msg: 'Not authorized for this class' });
-    }
-    const todayStart = new Date().setHours(0, 0, 0, 0);
-    const todayEnd = new Date().setHours(23, 59, 59, 999);
-    const existing = await Attendance.findOne({
-      studentId,
-      classId,
-      markedAt: { $gte: new Date(todayStart), $lte: new Date(todayEnd) }
+
+    const ipAddress = validated.data.ipAddress || req.ip;
+
+    // **Call service to mark attendance**
+    const result = await attendanceService.markAttendance({
+      ...validated.data,
+      ipAddress,
     });
-    if (existing) {
-      return res.status(400).json({ msg: 'Already marked today' });
-    }
-    const attendance = new Attendance({ studentId, classId });
-    await attendance.save();
-    res.json({ msg: 'Attendance marked' });
-  } catch (err) {
-    if (err.name === 'TokenExpiredError') {
-      return res.status(400).json({ msg: 'Token expired' });
-    } else if (err.name === 'JsonWebTokenError') {
-      return res.status(400).json({ msg: 'Invalid token' });
-    }
-    next(err);
-  }
-};
 
-module.exports = {
-  markAttendance,
-  generateQR
-}
+    logger.info({
+      event: 'ATTENDANCE_API_SUCCESS',
+      uid: validated.data.uid,
+      status: result.status,
+      classCode: validated.data.classCode,
+    });
+
+    // **Return success response**
+    res.status(201).json({
+      success: true,
+      message: `Attendance marked as ${result.status}`,
+      data: {
+        status: result.status,
+        timestamp: result.attendance.timestamp,
+        distance: result.attendance.distanceFromSchool,
+      },
+    });
+  } catch (err) {
+    // **Handle service-level errors gracefully**
+    const status = err.status || 500;
+    const message = err.message || 'Failed to mark attendance';
+
+    logger.warn({
+      event: 'ATTENDANCE_API_ERROR',
+      error: message,
+      uid: req.body.uid,
+      classCode: req.body.classCode,
+      ipAddress: req.ip,
+    });
+
+    res.status(status).json({
+      success: false,
+      message:
+        status === 500
+          ? 'Internal server error'
+          : message,
+    });
+  }
+});
+
+/**
+ * GET /api/v1/attendance/live/:sessionId
+ * Get current live attendance count for a session
+ * Protected: requires auth
+ */
+exports.getLiveCount = asyncHandler(async (req, res) => {
+  const { sessionId } = req.params;
+
+  const count = await attendanceService.getLiveSessionCount(sessionId);
+
+  res.json({
+    success: true,
+    data: {
+      sessionId,
+      count,
+    },
+  });
+});
+
+/**
+ * GET /api/v1/attendance/summary
+ * Get attendance summary with pagination
+ * Protected: requires auth + school isolation
+ * Query params:
+ *   - classId (required)
+ *   - startDate (optional, ISO format)
+ *   - endDate (optional, ISO format)
+ *   - page (default 1)
+ *   - limit (default 10)
+ */
+exports.getAttendanceSummary = asyncHandler(async (req, res) => {
+  const { classId, startDate, endDate, page = 1, limit = 10 } = req.query;
+
+  if (!classId) {
+    return res.status(400).json({
+      success: false,
+      message: 'classId is required',
+    });
+  }
+
+  const summary = await attendanceService.getAttendanceSummary(
+    classId,
+    req.schoolId, // **From auth middleware (multi-tenancy)**
+    startDate,
+    endDate,
+    parseInt(page, 10),
+    parseInt(limit, 10)
+  );
+
+  res.json(summary);
+});
+
+/**
+ * GET /api/v1/attendance/suspicious
+ * Get suspicious activity logs (geofence violations)
+ * Protected: requires schooladmin+ role
+ */
+exports.getSuspiciousLogs = asyncHandler(async (req, res) => {
+  const { page = 1, limit = 20 } = req.query;
+
+  const logs = await attendanceService.getSuspiciousLogs(
+    req.schoolId,
+    parseInt(page, 10),
+    parseInt(limit, 10)
+  );
+
+  res.json(logs);
+});
